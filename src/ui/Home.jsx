@@ -7,7 +7,18 @@ import { TEMPLATES, newDoc, titleText, docText, excerpt } from "../lib/doc.js";
 import { relativeTime, plural } from "../lib/text.js";
 
 const open = (id, el) => move(`/w/${id}`, el);
+/** iPhones open the keyboard only during a tap, and the editor comes later: a hidden field holds it open until then. */
+function holdKeyboard() {
+  const f = document.createElement("input");
+  f.id = "hold-keyboard";
+  f.setAttribute("aria-hidden", "true");
+  f.style.cssText = "position:fixed;top:0;right:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px";
+  document.body.append(f);
+  f.focus({ preventScroll: true });
+  setTimeout(() => f.remove(), 4000);
+}
 async function start(type, el) {
+  if (type === "blank") holdKeyboard();
   navigator.storage?.persist?.().catch(() => {});
   const it = await store.create(newDoc(type));
   open(it.id, el);

@@ -132,7 +132,9 @@ export default function Write({ id }) {
     if (process.env.NODE_ENV === "development") window.__ed = e;
     sync(e.view.state);
     document.title = `${titleText(item) || "بلا عنوان"} — تكوين`;
-    if (isEmptyDoc(item) && matchMedia("(pointer: fine)").matches) e.view.focus();
+    const held = document.getElementById("hold-keyboard");
+    if (isEmptyDoc(item) && (held || matchMedia("(pointer: fine)").matches)) e.view.focus();
+    held?.remove();
     const down = () => setDragging(true);
     const up = () => setDragging(false);
     e.view.dom.addEventListener("pointerdown", down);
