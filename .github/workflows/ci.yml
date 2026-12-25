@@ -1,4 +1,4 @@
-name: Validate core
+name: Validate
 on: [push, pull_request]
 permissions:
   contents: read
@@ -10,5 +10,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci
       - run: npm test
-      - run: node --check app.js
+      - run: npm run build
