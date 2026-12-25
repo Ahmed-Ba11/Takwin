@@ -1,14 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Sheet } from "glisse";
 import * as I from "./icons.jsx";
-import { Segments, pageProps, toast } from "./bits.jsx";
+import { CoverView, Segments, toast } from "./bits.jsx";
 import { encodeDoc, hasImages } from "../lib/link.js";
-import { cardFile, drawCard, lines } from "../lib/card.js";
+import { SHAPES, buildPdf, buildPictures, compose } from "../lib/pages.js";
 import { canShare, copy, sendFiles, sendLink } from "../lib/deliver.js";
 import { toMessage } from "../lib/plain.js";
-import { titleText } from "../lib/doc.js";
-import { renderPage } from "../lib/render.js";
-import { localDigits } from "../lib/text.js";
+import { cleanDoc, coverOf, titleText } from "../lib/doc.js";
+import { localDigits, plural } from "../lib/text.js";
 
 const TABS = [["link", "رابط"], ["card", "صورة"], ["file", "PDF"], ["text", "نص"]];
 
@@ -34,28 +33,39 @@ function useSend(key) {
   return { busy, held: held?.name, send };
 }
 
-/** The top of the page as the other person gets it: on a phone, or on paper. */
-function Preview({ doc, paper }) {
+/** The real pages, laid out exactly as they'll be drawn. */
+function Pages({ doc, shape, opt, onCount }) {
   const box = useRef(null);
-  const html = useMemo(() => renderPage(doc), [doc]);
-  const width = paper ? 794 : 390;
-  useLayoutEffect(() => {
-    const el = box.current;
-    const fit = () => el.style.setProperty("--k", el.clientWidth / width);
-    const watch = new ResizeObserver(fit);
-    fit();
-    watch.observe(el);
-    return () => watch.disconnect();
-  }, [width]);
-  return (
-    <div className="s-view" data-paper={paper || undefined} aria-hidden="true" inert>
-      <div ref={box}><div className="page" {...pageProps(doc.design)} style={{ ...pageProps(doc.design).style, width }} dangerouslySetInnerHTML={{ __html: html }} /></div>
-    </div>
-  );
+  useEffect(() => {
+    let on = true, made, watch;
+    compose(doc, shape, opt).then(({ stage, list }) => {
+      made = stage;
+      if (!on) return stage.remove();
+      const { w, h } = SHAPES[shape];
+      box.current.replaceChildren(...list.map((p) => {
+        const slot = document.createElement("div");
+        slot.append(p);
+        return slot;
+      }));
+      stage.remove();
+      // The sheet is still settling when the pages arrive, so they follow its height.
+      const fit = () => {
+        const k = box.current ? (box.current.clientHeight - 18) / h : 0;
+        if (k > 0) [...box.current.children].forEach((slot) => ((slot.style.cssText = `width:${w * k}px;height:${h * k}px`), (slot.firstChild.style.transform = `scale(${k})`)));
+      };
+      fit();
+      watch = new ResizeObserver(fit);
+      watch.observe(box.current);
+      onCount?.(list.length);
+    }, () => {});
+    return () => ((on = false), made?.remove(), watch?.disconnect());
+  }, [doc, shape, opt.cover, opt.pages]);
+  return <div className="s-pages" ref={box} aria-hidden="true" inert />;
 }
 
 function LinkTab({ doc }) {
   const [url, setUrl] = useState("");
+  const link = useMemo(() => (hasImages(doc) ? { ...doc, design: { ...doc.design, img: null }, cover: { ...coverOf(doc), img: undefined, ...(coverOf(doc).st === "photo" && { st: "calm" }) } } : doc), [doc]);
   useEffect(() => {
     let on = true;
     encodeDoc(doc).then((c) => on && setUrl(`${location.origin}${location.pathname}#/r/${c}`));
@@ -64,14 +74,14 @@ function LinkTab({ doc }) {
   const say = (r) => r === "copied" && toast("نُسخ الرابط");
   return (
     <>
-      <p className="s-lead">يفتح صفحة قراءة جميلة على أي جهاز، بلا حساب ولا تطبيق.</p>
+      <p className="s-lead">يظهر غلافك أولًا، ثم يفتح النص كاملًا على أي جهاز.</p>
       <ul className="s-notes">
         <li>النص محفوظ داخل الرابط نفسه، ولا يُرفع إلى أي موقع.</li>
         <li>إذا عدّلت النص بعد الإرسال، فأرسل رابطًا جديدًا.</li>
         {hasImages(doc) && <li className="warn">الصور لا تنتقل مع الرابط. لإرسالها استخدم PDF.</li>}
         {url.length > 4000 && <li className="warn">النص طويل، وبعض التطبيقات تقصّ الروابط الطويلة. PDF أضمن.</li>}
       </ul>
-      <Preview doc={doc} />
+      <div className="s-cover"><CoverView doc={link} aria-hidden="true" /></div>
       <div className="s-act">
         {canShare() && <Button variant="filled" size="lg" icon={<I.Share />} disabled={!url} onClick={async () => say(await sendLink(url, titleText(doc)))}>إرسال الرابط</Button>}
         <Button variant={canShare() ? "glass" : "filled"} size="lg" icon={<I.Copy />} disabled={!url} onClick={async () => toast((await copy(url)) ? "نُسخ الرابط" : "تعذّر النسخ")}>نسخ الرابط</Button>
@@ -80,46 +90,44 @@ function LinkTab({ doc }) {
   );
 }
 
-function CardTab({ doc, selected }) {
-  const all = useMemo(() => lines(doc, selected), [doc, selected]);
-  const [i, setI] = useState(0);
+function PictureTab({ doc, selected }) {
+  const quote = selected.trim();
+  const [what, setWhat] = useState(quote ? "quote" : coverOf(doc).st === "page" ? "text" : "cover");
   const [shape, setShape] = useState("post");
-  const canvas = useRef(null);
-  const { busy, held, send } = useSend(`${i}${shape}`);
-  const text = all[i % all.length] || "تكوين";
-  useEffect(() => void drawCard(canvas.current, doc, text, shape).catch(() => {}), [doc, text, shape]);
+  const [count, setCount] = useState(1);
+  const [step, setStep] = useState("");
+  const { busy, held, send } = useSend(`${what}${shape}`);
+  const source = useMemo(() => (what === "quote" ? cleanDoc({ ...doc, title: "", by: doc.by, layers: [], blocks: [{ k: "pull", r: [{ t: quote }] }] }) : doc), [doc, what, quote]);
+  const opt = { cover: what === "cover", pages: what !== "cover" };
   return (
     <>
-      <canvas ref={canvas} className="card-view" data-shape={shape} role="img" aria-label={text} />
       <div className="s-tools">
+        <Segments aria-label="ماذا تشارك؟" size="lg" items={[...(quote ? [{ value: "quote", label: "الجملة" }] : []), { value: "cover", label: "الغلاف" }, { value: "text", label: "النص" }]} value={what} onValueChange={setWhat} />
         <Segments aria-label="مقاس الصورة" size="lg" items={[{ value: "post", label: "منشور" }, { value: "story", label: "ستوري" }]} value={shape} onValueChange={setShape} />
-        {all.length > 1 && <Button size="lg" icon={<I.Shuffle />} onClick={() => setI((i + 1) % all.length)}>جملة أخرى</Button>}
       </div>
-      <div className="s-act"><Button variant="filled" size="lg" icon={canShare() ? <I.Share /> : <I.Down />} loading={!!busy} onClick={() => send("card", () => cardFile(canvas.current, doc))}>{held ? "جاهزة، اضغط للإرسال" : canShare() ? "إرسال الصورة" : "حفظ الصورة"}</Button></div>
+      <Pages doc={source} shape={shape} opt={opt} onCount={setCount} />
+      <p className="s-count">{count > 1 ? plural(count, "صورة واحدة", "صورتان", "صور", "صورة") : ""}</p>
+      <div className="s-act"><Button variant="filled" size="lg" icon={canShare() ? <I.Share /> : <I.Down />} loading={!!busy} onClick={() => send("card", () => buildPictures(source, shape, opt, (a, b) => setStep(b > 1 ? `${localDigits(a)} من ${localDigits(b)}` : "")))}>{busy ? `يُجهَّز ${step}` : held ? "جاهزة، اضغط للإرسال" : canShare() ? "إرسال" : "حفظ"}</Button></div>
     </>
   );
 }
 
 function FileTab({ doc }) {
-  const { busy, held, send } = useSend(doc.updatedAt);
+  const [shape, setShape] = useState("phone");
+  const [cover, setCover] = useState(!!doc.cover && doc.cover.st !== "page");
   const [step, setStep] = useState("");
-  const make = (fn) => async () => {
-    const m = await import("../lib/pdf.js");
-    try {
-      return await m[fn](doc, (a, b) => setStep(b > 1 ? `${localDigits(a)} من ${localDigits(b)}` : ""));
-    } finally {
-      setStep("");
-    }
-  };
-  const label = (name, text) => (busy === name ? `يُجهَّز ${step}` : held === name ? "جاهز، اضغط للإرسال" : text);
+  const [count, setCount] = useState(1);
+  const { busy, held, send } = useSend(`${doc.updatedAt}${shape}${cover}`);
+  const opt = { cover };
   return (
     <>
-      <p className="s-lead">بالألوان والخطوط والتنسيق نفسها التي تراها على الشاشة.</p>
-      <Preview doc={doc} paper />
-      <div className="s-act">
-        <Button variant="filled" size="lg" icon={<I.File />} loading={busy === "pdf"} disabled={!!busy} onClick={() => send("pdf", make("buildPdf"))}>{label("pdf", canShare() ? "إرسال PDF" : "حفظ PDF")}</Button>
-        <Button size="lg" icon={<I.Picture />} loading={busy === "pics"} disabled={!!busy} onClick={() => send("pics", make("buildPictures"))}>{label("pics", "صور للصفحات")}</Button>
+      <div className="s-tools">
+        <Segments aria-label="مقاس الصفحة" size="lg" items={[{ value: "phone", label: "للجوال" }, { value: "a4", label: "للطباعة A4" }]} value={shape} onValueChange={setShape} />
+        <button type="button" className="s-add" aria-pressed={cover} onClick={() => setCover(!cover)}>مع الغلاف</button>
       </div>
+      <Pages doc={doc} shape={shape} opt={opt} onCount={setCount} />
+      <p className="s-count">{plural(count, "صفحة واحدة", "صفحتان", "صفحات", "صفحة")}</p>
+      <div className="s-act"><Button variant="filled" size="lg" icon={<I.File />} loading={!!busy} onClick={() => send("pdf", () => buildPdf(doc, shape, opt, (a, b) => setStep(b > 1 ? `${localDigits(a)} من ${localDigits(b)}` : "")))}>{busy ? `يُجهَّز ${step}` : held ? "جاهز، اضغط للإرسال" : canShare() ? "إرسال PDF" : "حفظ PDF"}</Button></div>
     </>
   );
 }
@@ -146,7 +154,7 @@ export default function ShareSheet({ open, onOpenChange, doc, selected = "" }) {
       {doc && (
         <div className="s-body">
           <Segments aria-label="طريقة المشاركة" size="lg" className="tabs" items={TABS.map(([value, label]) => ({ value, label }))} value={tab} onValueChange={setTab} />
-          {tab === "link" ? <LinkTab doc={doc} /> : tab === "card" ? <CardTab doc={doc} selected={selected} /> : tab === "file" ? <FileTab doc={doc} /> : <TextTab doc={doc} />}
+          {tab === "link" ? <LinkTab doc={doc} /> : tab === "card" ? <PictureTab doc={doc} selected={selected} /> : tab === "file" ? <FileTab doc={doc} /> : <TextTab doc={doc} />}
         </div>
       )}
     </Sheet>

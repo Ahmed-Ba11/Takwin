@@ -1,11 +1,6 @@
 import { createRoot } from "react-dom/client";
 import "../fonts.css";
-import "@fontsource/noto-naskh-arabic/arabic-400.css";
-import "@fontsource/noto-naskh-arabic/arabic-700.css";
-import "@fontsource/aref-ruqaa/arabic-400.css";
-import "@fontsource/aref-ruqaa/arabic-700.css";
-import "@fontsource/el-messiri/arabic-400.css";
-import "@fontsource/el-messiri/arabic-700.css";
+import "./styles/fonts.js";
 import "glisse/styles.css";
 import "./styles/page.css";
 import "./styles/app.css";

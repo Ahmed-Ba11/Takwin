@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Toaster, ready, useRoute, store } from "./bits.jsx";
 import Home from "./Home.jsx";
+import Landing from "./Landing.jsx";
 
 const load = { write: () => import("./Write.jsx"), read: () => import("./Read.jsx") };
 const Write = lazy(load.write);
@@ -23,7 +24,7 @@ export default function App() {
   return (
     <>
       <Suspense fallback={null}>
-        {screen === "w" ? <Write key={arg} id={arg} /> : screen === "p" ? <Read key={arg} id={arg} /> : screen === "r" ? <Read key={arg} code={arg} /> : <Home />}
+        {screen === "w" ? <Write key={arg} id={arg} /> : screen === "p" ? <Read key={arg} id={arg} /> : screen === "r" ? <Read key={arg} code={arg} /> : screen === "mine" ? <Home /> : <Landing />}
       </Suspense>
       <Toaster />
     </>

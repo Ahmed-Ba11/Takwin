@@ -1,89 +1,67 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button, Glass, Sheet, Toolbar } from "glisse";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Button, Glass, Toolbar } from "glisse";
 import { undoDepth, redoDepth } from "prosemirror-history";
 import * as I from "./icons.jsx";
-import { holdFocus, move, pageProps, store, toast, useMedia, useSky } from "./bits.jsx";
-import FormatPanel, { InsertPanel } from "./FormatPanel.jsx";
+import { CoverView, Tabs, holdFocus, move, pageProps, store, toast, useMedia, usePhoto, useSettled, useSky } from "./bits.jsx";
+import Panel, { SECTIONS } from "./Panel.jsx";
+import SelectBar, { Glow, Scopes } from "./SelectBar.jsx";
+import Layers, { LayerBar } from "./Layers.jsx";
 import ShareSheet from "./Share.jsx";
 import { createEditor } from "../editor/view.js";
 import * as cmd from "../editor/commands.js";
-import { TEMPLATES, titleText, isEmptyDoc, docWords } from "../lib/doc.js";
-import { headArt } from "../lib/render.js";
+import { PHOTO, STYLES, coverOf, TEMPLATES, cleanLayer, titleText, isEmptyDoc, docWords } from "../lib/doc.js";
+import { backHTML, panelHTML } from "../lib/render.js";
+import { isLight } from "../lib/photo.js";
 import { wordsLabel } from "../lib/text.js";
 import { readPicture } from "../lib/deliver.js";
 
 /** Height of the on-screen keyboard: iOS lays it over the page instead of resizing it. */
 function useKeyboard() {
+  const [open, setOpen] = useState(false);
   useEffect(() => {
     const v = window.visualViewport;
     if (!v) return;
-    const f = () => document.documentElement.style.setProperty("--kb", `${Math.max(0, Math.round(innerHeight - v.height - v.offsetTop))}px`);
+    let tall = innerHeight;
+    const f = () => {
+      tall = Math.max(tall, innerHeight);
+      document.documentElement.style.setProperty("--kb", `${Math.max(0, Math.round(innerHeight - v.height - v.offsetTop))}px`);
+      setOpen(tall - v.height > 160);
+    };
     f();
     v.addEventListener("resize", f);
     v.addEventListener("scroll", f);
     return () => (v.removeEventListener("resize", f), v.removeEventListener("scroll", f), document.documentElement.style.removeProperty("--kb"));
   }, []);
-}
-
-/** Over a selection on the desktop: the few things used most. The panel has the rest. */
-function Bubble({ ed, s, on, onMore, design }) {
-  const ref = useRef(null);
-  const [at, setAt] = useState(null);
-  useLayoutEffect(() => {
-    if (!on || s.empty || s.node) return setAt(null);
-    const place = () => {
-      const { from, to } = ed.view.state.selection;
-      const a = ed.view.coordsAtPos(from, 1);
-      const b = ed.view.coordsAtPos(to, -1);
-      const w = ref.current?.offsetWidth || 300;
-      const mid = Math.abs(a.top - b.top) < 4 ? (a.left + b.left) / 2 : ed.view.dom.getBoundingClientRect().left + ed.view.dom.offsetWidth / 2;
-      const top = Math.min(a.top, b.top) - 58;
-      setAt({ left: Math.max(12, Math.min(innerWidth - w - 12, mid - w / 2)), top: top < 76 ? Math.max(a.bottom, b.bottom) + 12 : top });
-    };
-    place();
-    addEventListener("scroll", place, { passive: true });
-    return () => removeEventListener("scroll", place);
-  }, [on, ed, s, design]);
-  if (!on || s.empty || s.node) return null;
-  const B = ({ label, on: pressed, run, children }) => <button type="button" aria-label={label} title={label} aria-pressed={!!pressed} onClick={() => ed.run(run)}>{children}</button>;
-  return (
-    <Glass ref={ref} variant="regular" className="bubble" role="toolbar" aria-label="تنسيق المحدّد" style={{ ...(at || { visibility: "hidden", top: 0, left: 0 }) }} {...holdFocus}>
-      <B label="غامق" on={s.marks.b} run={cmd.toggleMark("b")}><I.Bold /></B>
-      <B label="مائل" on={s.marks.i} run={cmd.toggleMark("i")}><I.Italic /></B>
-      <B label="تحته خط" on={s.marks.u} run={cmd.toggleMark("u")}><I.Underline /></B>
-      <B label="تظليل" on={s.marks.h} run={cmd.toggleMark("h", s.marks.h || "yellow")}><I.Marker /></B>
-      {!s.inTitle && <B label="عنوان" on={s.kind === "h1"} run={cmd.setKind("h1")}><b>ع</b></B>}
-      {!s.inTitle && <B label="اقتباس" on={s.kind === "quote"} run={cmd.setKind("quote")}><b>«»</b></B>}
-      <button type="button" aria-label="رابط" title="رابط" aria-pressed={!!s.marks.a} onClick={() => onMore("text")}><I.LinkIcon /></button>
-      <hr />
-      <button type="button" className="bubble-clear" disabled={!s.applied.length} onClick={() => ed.run(cmd.clearFormat)}><I.Eraser />إزالة التنسيق</button>
-    </Glass>
-  );
+  return open;
 }
 
 const BLANK = { marks: {}, applied: [], scope: [], kind: "p", empty: true };
+const LOW_TRAY = 344;
 export default function Write({ id }) {
   const [item] = useState(() => store.get(id));
-  const [design, setDesign] = useState(item?.design);
+  const [face, setFace] = useState(() => ({ design: item?.design, layers: item?.layers || [], cover: item?.cover })); // everything around the text
   const [by, setBy] = useState(item?.by || "");
   const [s, setS] = useState(BLANK);
+  const [tick, setTick] = useState(0);
   const [hist, setHist] = useState({ undo: false, redo: false });
   const [status, setStatus] = useState("saved");
   const [words, setWords] = useState(() => (item ? docWords(item) : 0));
   const wide = useMedia("(min-width: 1080px)");
   const mouse = useMedia("(hover: hover) and (pointer: fine)");
-  const [panel, setPanel] = useState(null); // null | "format" | "insert"
-  const [docked, setDocked] = useState(true);
-  const [tab, setTab] = useState("style");
+  const [tab, setTab] = useState(() => (matchMedia("(min-width: 1080px)").matches ? "tpl" : null));
+  const [pick, setPick] = useState(null);
+  const [focused, setFocused] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [dragging, setDragging] = useState(false);
-  const mount = useRef(null);
-  const ed = useRef(null);
-  const file = useRef(null);
+  const mount = useRef(null), page = useRef(null), ed = useRef(null), file = useRef(null), wants = useRef("back");
   const live = useRef({ ...item });
   const timer = useRef(0);
-  useKeyboard();
-  useSky(design?.look || "white");
+  const past = useRef({ back: [], forth: [], clock: 0, text: 0 });
+  const typing = useKeyboard();
+  const { design, layers, cover } = face;
+  useSky(design || STYLES.calm.design, wide || tab === "cover");
+  usePhoto(design || STYLES.calm.design);
+  useSettled(page, [design, by, tick]);
 
   const flush = useCallback(async () => {
     clearTimeout(timer.current);
@@ -108,25 +86,85 @@ export default function Write({ id }) {
     timer.current = setTimeout(flush, 500);
   }, [flush]);
 
-  const addPicture = useCallback(async (f) => {
+  /* The design has its own steps back, interleaved with the text's in the order they were made. */
+  const history = useCallback(() => {
+    const v = ed.current?.view.state;
+    if (v) setHist({ undo: undoDepth(v) > 0 || past.current.back.length > 0, redo: redoDepth(v) > 0 || past.current.forth.length > 0 });
+  }, []);
+  const show = useCallback((next) => {
+    Object.assign(live.current, next);
+    setFace(next);
+    touch();
+  }, [touch]);
+  const snap = () => ({ design: live.current.design, layers: live.current.layers || [], cover: live.current.cover });
+  const reface = useCallback((patch, key) => {
+    const h = past.current, now = snap();
+    const last = h.back.at(-1);
+    if (!(key && last?.key === key && Date.now() - last.at < 900)) h.back.push({ ...now, n: ++h.clock });
+    Object.assign(h.back.at(-1), { key, at: Date.now() });
+    if (h.back.length > 60) h.back.shift();
+    h.forth = [];
+    show({ ...now, ...patch });
+    history();
+  }, [show, history]);
+  const step = (from, to, text) => {
+    const h = past.current, top = h[from].at(-1);
+    const depth = (from === "back" ? undoDepth : redoDepth)(ed.current.view.state);
+    if (top && (!depth || (from === "back" ? top.n > h.text : top.n >= h.text))) {
+      h[from].pop();
+      h[to].push({ ...snap(), n: top.n });
+      setPick(null);
+      show({ design: top.design, layers: top.layers, cover: top.cover });
+    } else text();
+    history();
+  };
+  const undo = () => step("back", "forth", () => ed.current.undo());
+  const redo = () => step("forth", "back", () => ed.current.redo());
+
+  const setDesign = (patch, key) => reface({ design: { ...live.current.design, ...patch } }, key);
+  const setLayer = (i, patch) => reface({ layers: layers.map((x, n) => (n === i ? cleanLayer({ ...x, ...patch }) || { ...x, ...patch } : x)) }, `ly${i}`);
+  const addLayer = (x) => {
+    const top = page.current.getBoundingClientRect(), u = top.width / 390;
+    const y = Math.max(60, (Math.min(innerHeight * 0.42, 380) - top.top) / u);
+    reface({ layers: [...layers, cleanLayer({ x: 195, y, ...x })] });
+    setPick(layers.length);
+    if (!wide) setTab(null);
+  };
+  const dropLayer = (i) => (setPick(null), reface({ layers: layers.filter((_, n) => n !== i) }), toast("حُذفت القطعة", { label: "تراجع", run: undo }));
+
+  const addPicture = useCallback(async (f, where = "block") => {
     try {
-      ed.current.run(cmd.insertBlock({ k: "img", src: await readPicture(f), w: "full", alt: "" }), { focus: false });
+      const src = await readPicture(f, where === "back" ? 1400 : 1100);
+      if (where === "block") return void ed.current.run(cmd.insertBlock({ k: "img", src, w: "full", alt: "" }), { focus: false });
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      if (where === "layer") return addLayerRef.current({ t: "img", src, a: img.naturalHeight / img.naturalWidth, w: 170, v: "polaroid", r: -3 });
+      if (where === "cover") return reface({ cover: { ...live.current.cover, st: "photo", img: src } });
+      const d = live.current.design;
+      reface({ design: { ...d, bg: "photo", img: src, lit: (await isLight(src)) ? 1 : 0, px: d.px || { ...PHOTO }, ...(["cards", "sheet", "torn"].includes(d.fr) || d.bg === "photo" ? {} : { fr: "glass" }) } });
+      setTab("photo");
     } catch {
       toast("تعذّر فتح هذه الصورة");
     }
-  }, []);
+  }, [reface]);
+  const addLayerRef = useRef(addLayer);
+  addLayerRef.current = addLayer;
+  const choosePicture = (where) => ((wants.current = where), file.current.click());
 
   useEffect(() => {
-    if (!item) return void move("/");
-    let last = "";
-    const sync = (state) => {
+    if (!item) return void move("/mine");
+    let last = "", seen = null;
+    const sync = (state, tr) => {
+      if (tr?.docChanged && !tr.getMeta("history$")) (past.current.text = ++past.current.clock), (past.current.forth = []);
+      if (seen !== state.doc) (seen = state.doc), setTick((n) => n + 1);
       const next = cmd.describe(state);
-      const h = { undo: undoDepth(state) > 0, redo: redoDepth(state) > 0 };
-      const key = JSON.stringify([next, h]);
+      const key = JSON.stringify(next);
+      history();
       if (key === last) return;
       last = key;
       setS(next);
-      setHist(h);
+      setPick(null);
     };
     const e = (ed.current = createEditor(mount.current, { doc: item, titlePrompt: TEMPLATES[item.type].title, onChange: touch, onState: sync, onImage: addPicture }));
     if (process.env.NODE_ENV === "development") window.__ed = e;
@@ -135,9 +173,12 @@ export default function Write({ id }) {
     const held = document.getElementById("hold-keyboard");
     if (isEmptyDoc(item) && (held || matchMedia("(pointer: fine)").matches)) e.view.focus();
     held?.remove();
-    const down = () => setDragging(true);
-    const up = () => setDragging(false);
+    const down = () => setDragging(true), up = () => setDragging(false);
+    const on = () => setFocused(true), off = () => setFocused(false);
+    if (e.view.hasFocus()) on();
     e.view.dom.addEventListener("pointerdown", down);
+    e.view.dom.addEventListener("focus", on);
+    e.view.dom.addEventListener("blur", off);
     addEventListener("pointerup", up);
     addEventListener("pointercancel", up);
     const hide = () => document.hidden && flush();
@@ -152,114 +193,86 @@ export default function Write({ id }) {
       e.destroy();
       ed.current = null;
     };
-  }, [item, touch, flush, addPicture]);
+  }, [item, touch, flush, addPicture, history]);
 
-  // The caret stays clear of the bar above and whatever sits below: the tray, the keyboard or the quick bar.
+  // The caret stays clear of the bar above and whatever sits below: the tray, the keyboard or the format bar.
   useEffect(() => {
-    const room = { top: 96, left: 0, right: 0, bottom: !wide && panel ? Math.min(innerHeight * 0.54, 452) + 40 : 110 };
+    const room = { top: 90, left: 0, right: 0, bottom: !wide && tab ? LOW_TRAY + 90 : typing ? 190 : 120 };
     ed.current?.view.setProps({ scrollMargin: room, scrollThreshold: room });
-  }, [panel, wide]);
+  }, [tab, wide, typing]);
 
-  const onDesign = (d) => (setDesign(d), (live.current.design = d), touch());
   const onBy = (v) => (setBy(v), (live.current.by = v), ed.current.setBy(v), touch());
   const run = useCallback((c) => ed.current.run(c, { focus: false }), []);
-
-  // While a panel is open on a phone, the text keeps its selection but asks for no keyboard.
-  const openPanel = (p) => {
-    const dom = ed.current.view.dom;
-    dom.setAttribute("inputmode", "none");
-    dom.blur();
-    setPanel(p);
-    requestAnimationFrame(() => {
-      const sel = ed.current?.view;
-      sel?.focus();
-      setTimeout(() => sel?.dispatch(sel.state.tr.scrollIntoView()), 120);
-    });
+  const openTab = (t) => {
+    setPick(null);
+    if (!wide) ed.current.view.dom.blur();
+    setTab(t === tab && !wide ? null : t);
   };
-  const closePanel = (keyboard) => {
-    const v = ed.current.view;
-    setPanel(null);
-    v.dom.removeAttribute("inputmode");
-    v.dom.blur();
-    if (keyboard) v.focus();
-  };
-  const read = async () => {
-    await flush();
-    move(`/p/${id}`);
-  };
-  const share = async () => {
-    await flush();
-    setSharing(true);
-  };
+  const read = async () => (await flush(), move(`/p/${id}`));
+  const share = async () => (await flush(), setSharing(true));
   if (!item) return null;
-  const art = headArt(design);
-  const panelProps = { s, run, tab, onTab: setTab, design, onDesign, by, onBy };
+
+  const view = ed.current?.view;
+  const picking = !s.empty && !s.node;
+  const keys = !wide && typing && focused;
+  const bar = picking && !dragging && !sharing && pick === null && (focused || wide) && tab !== "text" ? (mouse || wide ? "float" : "low") : null;
   const state = status === "saved" ? "محفوظ" : status === "saving" ? "يُحفظ…" : "تعذّر الحفظ";
+  const shown = tab && { ...live.current, ...(ed.current && ed.current.getDoc()), design, layers, cover, by };
+  const panel = { cover, setCover: (patch, key) => reface({ cover: { ...coverOf(shown), ...cover, ...patch } }, key), doc: shown, set: setDesign, onStyle: (k) => setDesign({ ...STYLES[k].design, sz: design.sz }), by, onBy, s, run, onPhoto: () => choosePicture("back"), onPicture: choosePicture, onLayer: addLayer, done: () => !wide && (setTab(null), setTimeout(() => ed.current?.view.focus(), 30)) };
+  const title = SECTIONS.find(([k]) => k === tab)?.[1];
 
   return (
-    <div className={`write${wide && docked ? " with-panel" : ""}`} data-panel={!wide && panel ? "1" : undefined}>
+    <div className="write" data-tray={(!wide && tab) || undefined} data-wide={wide || undefined}>
+      <div className="desk" aria-hidden="true" />
       <div className="topbar" {...holdFocus}>
         <Toolbar
           aria-label="الصفحة"
           items={[
-            [{ label: "كتاباتي", icon: <I.Back />, onSelect: async () => (await flush(), move("/")) }],
+            [{ label: "كتاباتي", icon: <I.Back />, onSelect: async () => (await flush(), move("/mine")) }],
             <span key="st" className="status" role="status">{state}{words > 0 && <small> · {wordsLabel(words)}</small>}</span>,
             "spacer",
             [
-              { label: "تراجع", icon: <I.Undo />, disabled: !hist.undo, onSelect: () => ed.current.undo() },
-              { label: "إعادة", icon: <I.Redo />, disabled: !hist.redo, onSelect: () => ed.current.redo() },
+              { label: "تراجع", icon: <I.Undo />, disabled: !hist.undo, onSelect: undo },
+              { label: "إعادة", icon: <I.Redo />, disabled: !hist.redo, onSelect: redo },
             ],
-            ...(wide ? [[{ label: "إضافة", icon: <I.Plus />, onSelect: () => setPanel("insert") }, { label: "التنسيق", icon: <I.Format />, pressed: docked, onSelect: () => setDocked(!docked) }]] : []),
             [{ label: "معاينة", icon: <I.Eye />, onSelect: read }],
             <Button key="sh" variant="filled" size="lg" icon={<I.Share />} aria-label="مشاركة" onClick={share}>{wide ? "مشاركة" : null}</Button>,
           ]}
         />
       </div>
 
-      <article className="page sheet" {...pageProps(design)} onClick={(e) => e.target === e.currentTarget && ed.current.view.focus()}>
-        <div className="sheet-in">
-          {art && <div className="t-art" aria-hidden="true" dangerouslySetInnerHTML={{ __html: art }} />}
-          <div ref={mount} />
+      {tab === "cover" && <div className="cover-stage"><CoverView doc={shown} /><p>هكذا تظهر كتابتك قبل فتحها</p></div>}
+      <article className="page sheet" hidden={tab === "cover"} ref={page} {...pageProps(design)} onPointerDown={(e) => !e.target.closest(".ly") && setPick(null)} onClick={(e) => e.target.closest(".p-bg, .p-panel") || e.target.matches(".p-in, .page") ? view?.focus() : null}>
+        <div className="flat" dangerouslySetInnerHTML={{ __html: backHTML(design) }} />
+        <div className="p-in">
+          <div className="flat" dangerouslySetInnerHTML={{ __html: panelHTML(design) }} />
+          <Glow view={view} s={s} tick={`${tick}${JSON.stringify([design.look, design.fr, design.hd, design.tf, design.bf, design.sz])}`} />
+          <div className="flat" ref={mount} />
         </div>
+        <Layers design={design} layers={layers} pick={pick} onPick={setPick} onChange={setLayer} onRemove={dropLayer} />
       </article>
 
-      {wide && docked && <Glass variant="regular" className="dock"><FormatPanel {...panelProps} /></Glass>}
-      {wide && (
-        <Sheet open={panel === "insert"} onOpenChange={(o) => setPanel(o ? "insert" : null)} title="إضافة" closeButton>
-          <InsertPanel run={run} done={() => (setPanel(null), setTimeout(() => ed.current.view.focus(), 50))} onPicture={() => (setPanel(null), file.current.click())} />
-        </Sheet>
-      )}
-      {mouse && ed.current && <Bubble ed={ed.current} s={s} design={design} on={!dragging && !sharing && !panel} onMore={(t) => (setTab(t), wide ? setDocked(true) : openPanel("format"))} />}
-
-      {!wide && !panel && (
-        <div className="keybar" {...holdFocus}>
-          <Toolbar
-            aria-label="التنسيق السريع"
-            items={[
-              [{ label: "التنسيق", icon: <I.Format />, onSelect: () => openPanel("format") }],
-              [
-                { label: "غامق", icon: <I.Bold />, pressed: !!s.marks.b, onSelect: () => ed.current.run(cmd.toggleMark("b")) },
-                { label: "تظليل", icon: <I.Marker />, pressed: !!s.marks.h, onSelect: () => ed.current.run(cmd.toggleMark("h", s.marks.h || "yellow")) },
-                { label: "نقاط", icon: <I.List />, pressed: s.kind === "ul", onSelect: () => ed.current.run(cmd.setKind("ul")) },
-              ],
-              "spacer",
-              [{ label: "إضافة", icon: <I.Plus />, onSelect: () => openPanel("insert") }],
-            ]}
-          />
-        </div>
-      )}
-      {!wide && panel && (
-        <Glass variant="regular" className={`tray${panel === "insert" ? " is-insert" : ""}`} role="region" aria-label={panel === "insert" ? "إضافة" : "التنسيق"}>
-          <div className="tray-bar" {...holdFocus}>
-            <strong>{panel === "insert" ? "إضافة" : "التنسيق"}</strong>
-            <button type="button" aria-label="لوحة المفاتيح" title="لوحة المفاتيح" onClick={() => closePanel(true)}><I.Keyboard /></button>
-            <button type="button" className="done" onClick={() => closePanel(false)}>تم</button>
-          </div>
-          {panel === "insert" ? <InsertPanel run={run} done={() => closePanel(true)} onPicture={() => (closePanel(false), file.current.click())} /> : <FormatPanel {...panelProps} />}
+      {!wide && tab && (
+        <Glass variant="regular" className="tray" role="region" aria-label={title}>
+          <div className="tray-bar" {...holdFocus}><strong>{title}</strong><button type="button" className="done" onClick={() => setTab(null)}>تم</button></div>
+          <Panel tab={tab} {...panel} />
         </Glass>
       )}
-      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addPicture(f); }} />
-      <ShareSheet open={sharing} onOpenChange={setSharing} doc={sharing ? store.get(id) : null} selected={sharing && ed.current ? ed.current.view.state.doc.textBetween(ed.current.view.state.selection.from, ed.current.view.state.selection.to, "\n") : ""} />
+      {wide && <Glass variant="regular" className="dock"><Tabs aria-label="أدوات التصميم" items={SECTIONS} value={tab} onChange={openTab} /><Panel tab={tab} {...panel} /></Glass>}
+      {!wide && !keys && pick === null && !bar && <div className="lowbar"><Tabs aria-label="أدوات التصميم" items={SECTIONS} value={tab} onChange={openTab} /></div>}
+      {keys && !bar && pick === null && (
+        <Glass variant="regular" className="selbar is-low hint" {...holdFocus}>
+          <div className="sel-top"><span>حدّد ونسّق</span><Scopes s={s} run={run} /><button type="button" className="mini" aria-label="أنواع الفقرات والتنسيق" onClick={() => openTab("text")}><I.Format /></button><button type="button" className="mini done" onClick={() => view.dom.blur()}>تم</button></div>
+        </Glass>
+      )}
+      {bar && <SelectBar ed={ed.current} s={s} float={bar === "float"} undo={undo} canUndo={hist.undo} />}
+      {pick !== null && layers[pick] && (
+        <LayerBar design={design} x={layers[pick]} onChange={(p) => setLayer(pick, p)} onDone={() => setPick(null)} onRemove={() => dropLayer(pick)}
+          onFront={() => (reface({ layers: [...layers.filter((_, n) => n !== pick), layers[pick]] }), setPick(layers.length - 1))}
+          onCopy={() => (reface({ layers: [...layers, { ...layers[pick], x: layers[pick].x + 14, y: layers[pick].y + 14 }] }), setPick(layers.length))} />
+      )}
+      <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) addPicture(f, wants.current); }} />
+      <ShareSheet open={sharing} onOpenChange={setSharing} doc={sharing ? store.get(id) : null} />
     </div>
   );
 }

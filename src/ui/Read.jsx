@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Button, Glass, Toolbar } from "glisse";
 import * as I from "./icons.jsx";
-import { move, pageProps, store, toast, useSky } from "./bits.jsx";
+import { CoverView, move, pageProps, store, toast, useMedia, usePhoto, useSettled, useSky } from "./bits.jsx";
 import ShareSheet from "./Share.jsx";
 import { renderPage } from "../lib/render.js";
 import { decodeDoc } from "../lib/link.js";
-import { docWords, flashcards, titleText } from "../lib/doc.js";
+import { coverOf, docWords, flashcards, titleText } from "../lib/doc.js";
 import { direction, localDigits, longDate, readingLabel } from "../lib/text.js";
 
 function Study({ cards, onClose }) {
@@ -47,14 +48,28 @@ function Study({ cards, onClose }) {
   );
 }
 
+/** What a reader meets first: the cover on its own, which opens into the page. */
+function Outside({ doc, onOpen }) {
+  useSky(doc.design, useMedia("(min-width: 1080px)"));
+  return (
+    <div className="outside">
+      <button type="button" className="outside-cover" onClick={onOpen} aria-label={`افتح: ${titleText(doc) || "النص"}`}><CoverView doc={doc} aria-hidden="true" /></button>
+      <div className="outside-act"><Button variant="filled" size="lg" onClick={onOpen}>اقرأ</Button><span>{readingLabel(docWords(doc))}</span></div>
+    </div>
+  );
+}
+
 function Reading({ doc, mine, id }) {
   const [sharing, setSharing] = useState(() => (mine && sessionStorage.getItem("share") ? (sessionStorage.removeItem("share"), true) : false));
   const [studying, setStudying] = useState(false);
   const [picked, setPicked] = useState("");
   const bar = useRef(null);
-  useSky(doc.design.look);
+  const page = useRef(null);
+  useSky(doc.design, useMedia("(min-width: 1080px)"));
+  usePhoto(doc.design);
   const cards = useMemo(() => flashcards(doc), [doc]);
-  const html = useMemo(() => renderPage(doc, { meta: [mine ? longDate(doc.updatedAt) : "", readingLabel(docWords(doc))].filter(Boolean).join(" · ") }), [doc, mine]);
+  const html = renderPage(doc, { meta: [mine ? longDate(doc.updatedAt) : "", readingLabel(docWords(doc))].filter(Boolean).join(" · ") });
+  useSettled(page, [html]);
   useEffect(() => {
     document.title = `${titleText(doc) || "بلا عنوان"} — تكوين`;
     const f = () => {
@@ -81,7 +96,7 @@ function Reading({ doc, mine, id }) {
         <Toolbar
           aria-label="القراءة"
           items={[
-            [{ label: mine ? "رجوع" : "تكوين", icon: <I.Back />, onSelect: () => (mine && history.length > 1 ? history.back() : move("/")) }],
+            [{ label: mine ? "رجوع" : "تكوين", icon: <I.Back />, onSelect: () => (mine && history.length > 1 ? history.back() : move("/mine")) }],
             "spacer",
             ...(cards.length ? [[{ label: "راجع البطاقات", icon: <I.Cards />, onSelect: () => setStudying(true) }]] : []),
             [mine ? { label: "تعديل", icon: <I.Pen />, onSelect: () => move(`/w/${id}`) } : { label: "احفظ نسخة عندي", icon: <I.Down />, onSelect: keep }],
@@ -89,10 +104,9 @@ function Reading({ doc, mine, id }) {
           ]}
         />
       </div>
-      <article className="page sheet" {...pageProps(doc.design)}>
-        <div className="sheet-in" dangerouslySetInnerHTML={{ __html: html }} />
+      <div className="desk" aria-hidden="true" />
+      <article className="page sheet" ref={page} {...pageProps(doc.design)}><div className="flat" dangerouslySetInnerHTML={{ __html: html }} /></article>
         {!mine && <footer className="made"><I.Logo size={34} /><span>كُتب في تكوين</span><Button size="lg" icon={<I.Pen />} onClick={() => move("/")}>اكتب نصّك</Button></footer>}
-      </article>
       {studying && <Study cards={cards} onClose={() => setStudying(false)} />}
       <ShareSheet open={sharing} onOpenChange={setSharing} doc={doc} selected={picked} />
     </div>
@@ -102,6 +116,7 @@ function Reading({ doc, mine, id }) {
 export default function Read({ id, code }) {
   const [doc, setDoc] = useState(() => (id ? store.get(id) : null));
   const [bad, setBad] = useState(false);
+  const [inside, setInside] = useState(false);
   useEffect(() => {
     if (code) decodeDoc(code).then(setDoc, () => setBad(true));
     else if (!doc) move("/");
@@ -110,5 +125,12 @@ export default function Read({ id, code }) {
     return (
       <Glass variant="regular" className="bad"><h1>الرابط غير مكتمل</h1><p>ربما قُصّ جزء منه عند الإرسال. اطلبه مرة أخرى، أو اطلب النص ملف PDF.</p><Button variant="filled" size="lg" onClick={() => move("/")}>الصفحة الرئيسة</Button></Glass>
     );
+  const enter = () => {
+    const go = () => flushSync(() => setInside(true));
+    scrollTo(0, 0);
+    if (!document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return go();
+    document.startViewTransition(go).finished.catch(() => {});
+  };
+  if (doc && code && !inside && coverOf(doc).st !== "page") return <Outside doc={doc} onOpen={enter} />;
   return doc && <Reading doc={doc} mine={!code} id={id} />;
 }

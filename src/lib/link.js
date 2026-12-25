@@ -26,13 +26,17 @@ async function pipe(u8, stream) {
   return out;
 }
 
-export const hasImages = (d) => !!d.design.img || d.blocks.some((b) => b.k === "img");
+export const hasImages = (d) => !!d.design.img || !!d.cover?.img || d.blocks.some((b) => b.k === "img") || !!d.layers?.some((x) => x.t === "img");
 
 export async function encodeDoc(doc) {
   const d = finished(doc);
-  const { img, ...design } = d.design;
+  const { img, px, lit, ...design } = d.design;
+  if (design.bg === "photo") design.bg = "glow"; // photos stay on the device: the page falls back to its own colours
+  const { img: _, ...cover } = d.cover || {};
+  if (cover.st === "photo") cover.st = "calm";
+  const layers = (d.layers || []).filter((x) => x.t !== "img");
   const slim = {
-    y: d.type, n: d.title, w: d.by || undefined, d: design,
+    y: d.type, n: d.title, w: d.by || undefined, d: design, c: d.cover ? cover : undefined, l: layers.length ? layers : undefined,
     b: d.blocks.filter((x) => x.k !== "img").map(({ ph, ...x }) => x),
   };
   const raw = new TextEncoder().encode(JSON.stringify(slim));
@@ -45,5 +49,5 @@ export async function decodeDoc(code) {
   const bytes = code[0] === "1" ? await pipe(raw, new DecompressionStream("deflate-raw")) : raw;
   const o = JSON.parse(new TextDecoder().decode(bytes));
   if (!o || typeof o !== "object" || !Array.isArray(o.b)) throw new Error("bad link");
-  return finished(cleanDoc({ type: o.y, title: o.n, by: o.w, design: o.d, blocks: o.b }));
+  return finished(cleanDoc({ type: o.y, title: o.n, by: o.w, design: o.d, blocks: o.b, cover: o.c, layers: o.l }));
 }

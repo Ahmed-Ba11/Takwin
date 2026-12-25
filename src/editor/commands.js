@@ -1,8 +1,8 @@
 import { TextSelection, NodeSelection, AllSelection } from "prosemirror-state";
 import { Slice, Fragment } from "prosemirror-model";
 import { schema, blockToNode } from "./schema.js";
-import { KINDS, COLORS, SIZES, FONTS, ALIGNS, SPACING, nextKind } from "../lib/doc.js";
-import { wordAt, sentenceAt } from "../lib/text.js";
+import { KINDS, COLORS, SIZES, FONTS, EFFECTS, ALIGNS, SPACING, nextKind } from "../lib/doc.js";
+import { wordAt, sentenceAt, kashida } from "../lib/text.js";
 
 const P = schema.nodes.p;
 const LEAF = "\ufffc";
@@ -100,7 +100,7 @@ const marksPresent = (state) => {
 
 const MARK_LABEL = {
   b: () => "غامق", i: () => "مائل", u: () => "تحته خط", s: () => "مشطوب", a: () => "رابط",
-  c: (v) => `لون ${COLORS[v]}`, h: (v) => `تظليل ${COLORS[v]}`, z: (v) => `حجم ${SIZES[v]}`, f: (v) => `خط ${FONTS[v]}`,
+  c: (v) => `لون ${COLORS[v]}`, h: (v) => `تظليل ${COLORS[v]}`, z: (v) => `حجم ${SIZES[v]}`, f: (v) => `خط ${FONTS[v]}`, e: (v) => EFFECTS[v],
 };
 /** Everything applied to the selection, by name, each with the command that takes it off. */
 export function applied(state) {
@@ -116,8 +116,50 @@ export function applied(state) {
   each("sp", (v) => `تباعد ${SPACING[v]}`);
   for (const { mark, v } of marksPresent(state))
     out.push({ id: mark + v, label: MARK_LABEL[mark](v), swatch: mark === "c" || mark === "h" ? v : null, off: removeMark(mark, v) });
+  if (readKashida(state)) out.push({ id: "kashida", label: "كشيدة", off: setKashida(0) });
   return out;
 }
+const STEPS = ["xs", "s", null, "l", "xl", "xxl", "max"];
+/** One size up or down from whatever the words have now. */
+export const stepSize = (d) => (state, dispatch) => {
+  const i = STEPS.indexOf(readMark(state, "z")) + d;
+  return i >= 0 && i < STEPS.length && setMark("z", STEPS[i])(state, dispatch);
+};
+export const canStep = (z, d) => STEPS[STEPS.indexOf(z ?? null) + d] !== undefined;
+
+/** Stretches the words (or takes the stretch off) and leaves the rest of their formatting alone. */
+export const setKashida = (n) => (state, dispatch) => {
+  const range = markRange(state);
+  if (!range) return false;
+  const parts = [];
+  state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+    if (node.isText) parts.push({ from: Math.max(pos, range.from), to: Math.min(pos + node.nodeSize, range.to), node, pos });
+  });
+  const tr = state.tr;
+  let grow = 0;
+  for (const { from, to, node, pos } of parts.reverse()) {
+    const old = node.text.slice(from - pos, to - pos), next = kashida(old, n);
+    if (next === old) continue;
+    tr.replaceWith(from, to, schema.text(next, node.marks));
+    grow += next.length - old.length;
+  }
+  if (!tr.docChanged) return false;
+  if (state.selection.empty) tr.setSelection(TextSelection.create(tr.doc, range.to + grow));
+  else tr.setSelection(TextSelection.create(tr.doc, range.from, range.to + grow));
+  dispatch?.(keep(tr));
+  return true;
+};
+export function readKashida(state) {
+  const range = markRange(state);
+  if (!range) return 0;
+  const runs = state.doc.textBetween(range.from, range.to, " ").match(/ـ+/g);
+  return runs ? Math.max(...runs.map((x) => x.length)) : 0;
+}
+export const deleteSelection = (state, dispatch) => {
+  if (state.selection.empty) return false;
+  dispatch?.(state.tr.deleteSelection().scrollIntoView());
+  return true;
+};
 const removeMark = (name, v) => (state, dispatch) => {
   const range = markRange(state);
   const type = schema.marks[name];
@@ -335,11 +377,11 @@ export function describe(state) {
   const list = blocksIn(state);
   const same = (k) => (list.length && list.every((x) => x.node.attrs[k] === list[0].node.attrs[k]) ? list[0].node.attrs[k] : null);
   const marks = {};
-  for (const k of ["b", "i", "u", "s", "c", "h", "z", "f", "a"]) marks[k] = readMark(state, k);
+  for (const k of ["b", "i", "u", "s", "c", "h", "z", "f", "e", "a"]) marks[k] = readMark(state, k);
   return {
     kind: same("k"), al: same("al"), tn: same("tn"), sp: same("sp"), marks,
     applied: applied(state).map(({ id, label }) => ({ id, label })),
-    scope: readScope(state), empty: sel.empty, inWord: !!markRange(state), key: sel.from,
+    kashida: readKashida(state), scope: readScope(state), empty: sel.empty, inWord: !!markRange(state), key: sel.from, to: sel.to,
     inTitle: sel.$from.parent.type.name === "title", node: node?.type.name || null, nodeAttrs: node ? { w: node.attrs.w, v: node.attrs.v } : null,
   };
 }

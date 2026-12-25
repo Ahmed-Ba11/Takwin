@@ -1,5 +1,5 @@
 import { Schema, DOMParser as PMDOMParser } from "prosemirror-model";
-import { COLORS, SIZES, FONTS, safeHref, safeImage, cleanRuns } from "../lib/doc.js";
+import { COLORS, SIZES, FONTS, EFFECTS, safeHref, safeImage, cleanRuns } from "../lib/doc.js";
 
 const TAG = { h1: "h2", h2: "h3", quote: "blockquote" };
 const pAttrs = { k: { default: "p" }, al: { default: null }, tn: { default: null }, sp: { default: null }, ck: { default: 0 }, ph: { default: null } };
@@ -58,6 +58,7 @@ export const schema = new Schema({
       parseDOM: [{ tag: "a[href]", getAttrs: (el) => { const href = safeHref(el.getAttribute("href")); return href ? { href } : false; } }],
       toDOM: (m) => ["a", { href: m.attrs.href, rel: "noopener noreferrer nofollow", target: "_blank" }, 0],
     },
+    e: token("e", "e", EFFECTS),
     h: token("h", "h", COLORS),
     c: token("c", "c", COLORS),
     z: token("z", "z", SIZES),
@@ -71,7 +72,7 @@ export const schema = new Schema({
 
 export const domParser = PMDOMParser.fromSchema(schema);
 const FLAGS = ["b", "i", "u", "s"];
-const VALUES = ["c", "h", "z", "f"];
+const VALUES = ["c", "h", "z", "f", "e"];
 
 const runMarks = (r) => [
   ...FLAGS.filter((k) => r[k]).map((k) => schema.marks[k].create()),

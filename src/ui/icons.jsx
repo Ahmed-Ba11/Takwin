@@ -3,6 +3,8 @@ const make = (body, extra) => () => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" {...extra}>{body}</svg>
 );
 export const Back = make(<path d="m9 5 7 7-7 7" />);
+export const Book = make(<><path d="M5 5.500A2.500 2.500 0 0 1 7.500 3H19v15H7.500A2.500 2.500 0 0 0 5 20.500z" /><path d="M5 20.500A2.500 2.500 0 0 0 7.500 21H19v-3M9.500 8h5.500" /></>);
+export const Next = make(<path d="m15 5-7 7 7 7" />);
 export const Close = make(<path d="M6 6l12 12M18 6 6 18" />);
 export const Undo = make(<path d="M15 14l5-5-5-5M20 9H9.500a5.500 5.500 0 0 0 0 11H13" />);
 export const Redo = make(<path d="M9 14 4 9l5-5M4 9h10.500a5.500 5.500 0 0 1 0 11H11" />);
@@ -38,5 +40,15 @@ export const AlCenter = make(<path d="M4 6h16M7 12h10M5.500 18h13" />);
 export const AlEnd = make(<path d="M4 6h16M4 12h10M4 18h14" />);
 export const AlJustify = make(<path d="M4 6h16M4 12h16M4 18h16" />);
 
-/** Three sheets settling into one page, with a last line that is still being written. */
-export const Logo = ({ size = 32 }) => <img className="logo" src="icon.svg" width={size} height={size} alt="" />;
+export const Drop = make(<path d="M12 3.500c3.500 4 6 7 6 10.200a6 6 0 0 1-12 0C6 10.500 8.500 7.500 12 3.500Z" />);
+export const Spark = make(<path d="M11 4c.8 5 2.500 6.900 7.500 7.700-5 .8-6.700 2.700-7.500 7.700-.8-5-2.500-6.900-7.500-7.700C8.500 10.900 10.200 9 11 4ZM19 3v4M21 5h-4" />);
+export const Stretch = make(<path d="M3 15h18M3 15c0-3 1-5 3-5M21 15c0-3-1-5-3-5M8 19l-2.500 0M16 19l2.500 0" />);
+export const Dots = make(<path d="M5 12h.01M12 12h.01M19 12h.01" />, { strokeWidth: 3 });
+export const Layout = make(<><rect x="4" y="3.500" width="16" height="17" rx="3" /><path d="M4 10h16M9 10v10.500" /></>);
+export const Palette = make(<><path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.500 0 2-1 1.600-2.200-.5-1.500.4-2.800 2-2.800H18c1.700 0 2.500-1.300 2.500-3.300 0-4.900-3.900-8.700-8.500-8.700Z" /><path d="M8 12h.01M10 8h.01M14.500 7.800h.01" strokeWidth="2.600" /></>);
+export const Front = make(<><rect x="4" y="4" width="11" height="11" rx="2.500" /><path d="M19.500 9v8a2.500 2.500 0 0 1-2.500 2.500H9" /></>);
+export const Play = make(<path d="M16.500 12 8 17V7z" />);
+/** Three sheets laid over each other, the front one of glass. */
+export const Logo = ({ size = 32 }) => (
+  <svg className="logo" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lg-b" x1="0" y1="0" x2="0" y2="1"><stop stopColor="#fffdf8"/><stop offset="1" stopColor="#efe6d3"/></linearGradient><linearGradient id="lg-y" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#ead0a0"/><stop offset="1" stopColor="#cda468"/></linearGradient><linearGradient id="lg-g" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#6b9c8b"/><stop offset="1" stopColor="#2f6354"/></linearGradient><linearGradient id="lg-w" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff" stopOpacity=".94"/><stop offset="1" stopColor="#fff" stopOpacity=".5"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#lg-b)"/><rect x="17" y="10" width="33" height="23" rx="9" fill="url(#lg-y)"/><rect x="18.500" y="32" width="33" height="21" rx="8.500" fill="url(#lg-g)"/><rect x="11" y="20" width="34" height="23" rx="9" fill="url(#lg-w)" stroke="#fff" strokeWidth="1.600"/><path d="M36.500 28.500H25M36.500 35H19.500" stroke="#1f4a3d" strokeWidth="3.200" strokeLinecap="round"/></svg>
+);

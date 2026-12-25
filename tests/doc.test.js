@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { cleanDoc, cleanRuns, finished, flashcards, isEmptyDoc, newDoc, numbering, safeHref, TEMPLATES, titleText } from "../src/lib/doc.js";
 import { renderPage } from "../src/lib/render.js";
-import { artSVG } from "../src/lib/art.js";
-import { ARTS, LOOKS } from "../src/lib/doc.js";
+import { COVERS, LOOKS, STYLES, coverOf } from "../src/lib/doc.js";
+import { coverView } from "../src/lib/render.js";
+import { sample } from "../src/lib/samples.js";
 import { plural, sentenceAt, sentences, wordAt, wordsLabel, relativeTime } from "../src/lib/text.js";
 
 test("unknown options, colours and styles never survive cleaning", () => {
@@ -12,7 +13,7 @@ test("unknown options, colours and styles never survive cleaning", () => {
     { k: "img", src: "javascript:alert(1)" }, { k: "img", src: "https://x/y.png" }, null, 5,
   ] });
   assert.equal(d.type, "blank");
-  assert.equal(d.design.look, "white");
+  assert.equal(d.design.look, "paper");
   assert.equal(d.design.img, undefined);
   assert.deepEqual(d.blocks, [{ k: "p", r: [{ t: "أ", b: 1, h: "yellow" }] }]);
 });
@@ -54,9 +55,6 @@ test("flashcards pair a question with its answers", () => {
   const d = cleanDoc({ blocks: [{ k: "q", r: ["س١"] }, { k: "a", r: ["ج١"] }, { k: "a", r: ["تابع"] }, { k: "q", r: ["بلا جواب"] }, { k: "p", r: ["نص"] }] });
   assert.deepEqual(flashcards(d), [{ q: "س١", a: "ج١\nتابع" }]);
 });
-test("every cover drawing works in every look", () => {
-  for (const a of Object.keys(ARTS)) for (const l of Object.keys(LOOKS)) assert.ok(!/NaN|undefined|var\(/.test(artSVG(a, l)), a + l);
-});
 test("every look has readable text", () => {
   const lum = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
   const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
@@ -78,4 +76,22 @@ test("Arabic counting", () => {
   assert.equal(plural(103, "", "", "كلمات", "كلمة"), "١٠٣ كلمات");
   assert.equal(relativeTime(0, 2 * 3600e3), "قبل ساعتين");
   assert.equal(titleText(cleanDoc({ title: " أ  ب " })), "أ ب");
+});
+
+test("every template has a cover and a page without broken values", () => {
+  for (const key of Object.keys(STYLES)) {
+    const d = cleanDoc(sample(key));
+    assert.ok(!/NaN|undefined|\[object/.test(renderPage(d)), key);
+    for (const st of Object.keys(COVERS)) {
+      const v = coverView({ ...d, cover: { st } });
+      assert.ok(!/NaN|undefined|\[object/.test(v.html + JSON.stringify(v.style || {})), `${key} ${st}`);
+    }
+  }
+});
+
+test("a cover keeps only known values and never runs markup", () => {
+  const d = cleanDoc({ type: "article", title: [{ t: "<img src=x onerror=alert(1)>" }], blocks: [], cover: { st: "nope", look: "x", art: "__proto__", sub: "<b>x</b>", img: "https://evil/x.png" } });
+  assert.ok(COVERS[coverOf(d).st]);
+  const { html } = coverView(d);
+  assert.ok(!/<img|<b>x|evil/.test(html));
 });

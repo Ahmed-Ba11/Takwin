@@ -32,6 +32,7 @@ function decorate(state, ctx) {
           return el;
         }, { side: -1, key: "by" + ctx.by, ignoreSelection: true }));
       if (!text) Object.assign(at, { class: "is-empty", "data-ph": ctx.titlePrompt });
+      else out.push(Decoration.inline(pos + 1, pos + node.nodeSize - 1, { class: "t-in" }));
     } else if (node.type === P) {
       const { k, ph } = node.attrs;
       n = k === "ol" || k === "step" ? (k === last ? n + 1 : 1) : 0;

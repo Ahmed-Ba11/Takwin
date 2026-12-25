@@ -1,43 +1,10 @@
 import { useDeferredValue, useMemo, useRef, useState } from "react";
-import { Button, Glass, Menu, SearchField, Sheet } from "glisse";
-import Lines from "./Lines.jsx";
+import { Button, Menu, SearchField } from "glisse";
 import * as I from "./icons.jsx";
-import { Cover, move, store, toast, useItems } from "./bits.jsx";
-import { TEMPLATES, newDoc, titleText, docText, excerpt } from "../lib/doc.js";
-import { relativeTime, plural } from "../lib/text.js";
-
-const open = (id, el) => move(`/w/${id}`, el);
-/** iPhones open the keyboard only during a tap, and the editor comes later: a hidden field holds it open until then. */
-function holdKeyboard() {
-  const f = document.createElement("input");
-  f.id = "hold-keyboard";
-  f.setAttribute("aria-hidden", "true");
-  f.style.cssText = "position:fixed;top:0;right:0;width:1px;height:1px;opacity:0;border:0;padding:0;font-size:16px";
-  document.body.append(f);
-  f.focus({ preventScroll: true });
-  setTimeout(() => f.remove(), 4000);
-}
-async function start(type, el) {
-  if (type === "blank") holdKeyboard();
-  navigator.storage?.persist?.().catch(() => {});
-  const it = await store.create(newDoc(type));
-  open(it.id, el);
-}
-
-function Templates({ className }) {
-  return (
-    <ul className={`templates ${className || ""}`}>
-      {Object.entries(TEMPLATES).map(([k, t], i) => (
-        <li key={k} style={{ "--i": i }}>
-          <button type="button" className="template" onClick={(e) => start(k, e.currentTarget.querySelector(".cover"))}>
-            <Cover design={t.design} title={t.name} />
-            <span>{t.hint}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
+import { CoverView, move, store, toast, useItems } from "./bits.jsx";
+import { NewSheet, openDoc, start } from "./start.jsx";
+import { LOOKS, TEMPLATES, titleText, docText } from "../lib/doc.js";
+import { relativeTime, plural, plainWord } from "../lib/text.js";
 
 function Item({ it }) {
   const ref = useRef(null);
@@ -48,15 +15,15 @@ function Item({ it }) {
   };
   return (
     <li className="item">
-      <button type="button" ref={ref} onClick={() => open(it.id, ref.current.querySelector(".cover"))} aria-label={`فتح: ${title || "بلا عنوان"}`}>
-        <Cover design={it.design} title={title} prompt="بلا عنوان"><span className="cover-more">{excerpt(it, 90)}</span></Cover>
+      <button type="button" ref={ref} onClick={() => move(`/p/${it.id}`, ref.current.firstChild)} aria-label={`اقرأ: ${title || "بلا عنوان"}`}>
+        <CoverView doc={it} aria-hidden="true" />
       </button>
       <div className="item-foot">
         <span>{TEMPLATES[it.type].kind} · {relativeTime(it.updatedAt)}</span>
         <Menu
           aria-label="خيارات النص"
           items={[
-            { label: "قراءة", icon: <I.Eye />, onSelect: () => move(`/p/${it.id}`) },
+            { label: "تعديل", icon: <I.Pen />, onSelect: () => openDoc(it.id) },
             { label: "مشاركة", icon: <I.Share />, onSelect: () => (sessionStorage.setItem("share", "1"), move(`/p/${it.id}`)) },
             { label: "نسخة أخرى", icon: <I.Copy />, onSelect: () => store.duplicate(it.id) },
             "separator",
@@ -83,10 +50,10 @@ export default function Home() {
   const [type, setType] = useState("all");
   const [picking, setPicking] = useState(false);
   const file = useRef(null);
-  const query = useDeferredValue(q.trim());
+  const query = useDeferredValue(plainWord(q.trim()));
   const types = useMemo(() => [...new Set(items.map((x) => x.type))], [items]);
   const shown = useMemo(
-    () => items.filter((x) => (type === "all" || !types.includes(type) || x.type === type) && (!query || `${titleText(x)}\n${docText(x)}`.includes(query))),
+    () => items.filter((x) => (type === "all" || !types.includes(type) || x.type === type) && (!query || plainWord(`${titleText(x)}\n${docText(x)}`).includes(query))),
     [items, type, types, query],
   );
   const restore = async (e) => {
@@ -111,46 +78,28 @@ export default function Home() {
     />
   );
   return (
-    <div className={`home${items.length ? " has-items" : ""}`}>
-      <Lines />
-      <header className="home-bar">
-        <span className="brand"><I.Logo size={38} />تكوين</span>
+    <div className="home">
+      <header className="site-bar">
+        <button type="button" className="brand" onClick={() => move("/")}><I.Logo size={36} />تكوين</button>
         {more}
         <input ref={file} type="file" accept="application/json,.json" hidden onChange={restore} />
       </header>
-      {items.length === 0 ? (
-        <main className="landing">
-          <section className="hero">
-            <h1><span>مكان واحد</span> <span>لكل ما تكتبه</span></h1>
-            <p>قصة أو مقال أو تجربة أو شرح بخطوات. اكتبها ونسّقها كما تريد، ثم شاركها برابط أو صورة أو PDF.</p>
-            <Button variant="filled" size="lg" icon={<I.Pen />} className="cta" onClick={() => start("blank")}>ابدأ الكتابة</Button>
-          </section>
-          <section className="pick" aria-labelledby="pick-h">
-            <h2 id="pick-h">أو ابدأ من قالب</h2>
-            <Templates className="strip" />
-          </section>
-          <p className="local">كتاباتك محفوظة على جهازك، ولا يراها أحد حتى تشاركها.</p>
-        </main>
-      ) : (
-        <main className="blog">
-          <div className="blog-head">
-            <h1>كتاباتي</h1>
-            {items.length > 3 && <SearchField aria-label="ابحث في كتاباتك" placeholder="ابحث" size="lg" value={q} onValueChange={setQ} />}
+      <main className="blog">
+        <div className="blog-head">
+          <h1>كتاباتــي</h1>
+          {items.length > 3 && <SearchField aria-label="ابحث في كتاباتك" placeholder="ابحث" size="lg" value={q} onValueChange={setQ} />}
+        </div>
+        {types.length > 1 && (
+          <div className="kinds" role="group" aria-label="نوع النص">
+            {["all", ...types].map((k) => <button key={k} type="button" aria-pressed={type === k} onClick={() => setType(k)}>{k === "all" ? "الكل" : TEMPLATES[k].kind}</button>)}
           </div>
-          {types.length > 1 && (
-            <div className="filters" role="group" aria-label="نوع النص">
-              {["all", ...types].map((k) => (
-                <button key={k} type="button" aria-pressed={type === k} onClick={() => setType(k)}>{k === "all" ? "الكل" : TEMPLATES[k].kind}</button>
-              ))}
-            </div>
-          )}
-          {shown.length ? <ul className="items">{shown.map((it) => <Item key={it.id} it={it} />)}</ul> : <p className="none">لا نتائج لبحثك.</p>}
-          <div className="compose"><Button variant="filled" size="lg" icon={<I.Pen />} onClick={() => setPicking(true)}>كتابة جديدة</Button></div>
-          <Sheet open={picking} onOpenChange={setPicking} title="ماذا ستكتب؟" closeButton className="wide-sheet">
-            <Templates className="grid" />
-          </Sheet>
-        </main>
-      )}
+        )}
+        {!items.length ? (
+          <div className="none"><h2>أول غلاف بانتظارك</h2><p>كل ما تكتبه يظهر هنا بغلافه، ومحفوظ على جهازك فقط.</p><Button variant="filled" size="lg" icon={<I.Pen />} onClick={() => start()}>ابدأ الكتابة</Button></div>
+        ) : shown.length ? <ul className="items">{shown.map((it) => <Item key={it.id} it={it} />)}</ul> : <p className="none">لا نتائج لبحثك.</p>}
+        {items.length > 0 && <div className="compose"><Button variant="filled" size="lg" icon={<I.Pen />} onClick={() => setPicking(true)}>كتابة جديدة</Button></div>}
+        <NewSheet open={picking} onOpenChange={setPicking} />
+      </main>
     </div>
   );
 }

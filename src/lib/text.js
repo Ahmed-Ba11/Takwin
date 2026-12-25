@@ -69,3 +69,34 @@ export function fileName(title, ext) {
   const clean = String(title || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60);
   return `${clean || "تكوين"}.${ext}`;
 }
+
+/* ---------- Kashida ---------- */
+const TAT = "ـ";
+const MARKS = /[\u064b-\u065f\u0670]/;
+const NO_NEXT = new Set("اأإآدذرزوؤةىء"); // letters that don't join to what follows
+export const plainWord = (s) => s.replace(/ـ/g, "");
+/** Where a word takes a stretch best, following the calligrapher's order of preference; -1 when nowhere. */
+function seat(w) {
+  const at = [];
+  for (let i = 0; i < w.length; i++) if (!MARKS.test(w[i])) at.push(i);
+  let best = -1, score = 0;
+  for (let n = 0; n < at.length - 1; n++) {
+    const c = w[at[n]], d = w[at[n + 1]], last = n === at.length - 2;
+    if (!/[\u0620-\u064a]/.test(c) || !/[\u0620-\u064a]/.test(d) || NO_NEXT.has(c) || d === "ء") continue;
+    if (c === "ل" && "اأإآ".includes(d)) continue;
+    let v = 1 + n / 20;
+    if ("سشصض".includes(c)) v = 7 + n / 20;
+    else if (last && "ةهدذ".includes(d)) v = 6;
+    else if ("اأ".includes(d)) v = 5 + n / 20;
+    else if (last && "رزونميكلبتثن".includes(d)) v = 4;
+    if (v > score) (score = v), (best = at[n + 1]);
+  }
+  return best;
+}
+/** Stretches each word long enough to carry it; n = 0 takes every stretch off. */
+export const kashida = (text, n) =>
+  plainWord(text).replace(/[\u0620-\u065f\u0670]+/g, (w) => {
+    if (!n || w.replace(new RegExp(MARKS.source, "g"), "").length < 3) return w;
+    const i = seat(w);
+    return i < 0 ? w : w.slice(0, i) + TAT.repeat(n) + w.slice(i);
+  });
