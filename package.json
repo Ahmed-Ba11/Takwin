@@ -1,12 +1,31 @@
 {
   "name": "takween-studio",
-  "version": "4.0.0",
+  "version": "6.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test tests/*.test.js",
-    "start": "node tools/serve.mjs",
-    "fonts": "python3 build_fonts.py",
-    "build": "node tools/build.mjs"
+    "dev": "node tools/build.mjs --dev",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource/aref-ruqaa": "^5.3.1",
+    "@fontsource/el-messiri": "^5.3.1",
+    "@fontsource/noto-naskh-arabic": "^5.3.1",
+    "glisse": "^1.0.2",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-dropcursor": "^1.8.4",
+    "prosemirror-gapcursor": "^1.4.1",
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-view": "^1.45.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
   }
 }

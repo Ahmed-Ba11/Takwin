@@ -1,5 +1,7 @@
 # SDLC record
 
+> سجل تاريخي للإصدارات السابقة. الوضع الحالي في README.md وHANDOFF.md.
+
 ## Requirements baseline
 
 - Preserve and refine warm glass identity; calm, layered backgrounds.
